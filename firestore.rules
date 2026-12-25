@@ -1,0 +1,330 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // ---- Global Hardened Primitives ----
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(userId) {
+      return isVerifiedUser() && request.auth.uid == userId;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isBootstrappedAdmin() {
+      return isVerifiedUser() && request.auth.token.email.lower() == 'danieloteng433@gmail.com';
+    }
+
+    function isAdmin() {
+      return isBootstrappedAdmin() || (
+        isVerifiedUser() &&
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    function isApprovedUid() {
+      return isAdmin() || (
+        isVerifiedUser() &&
+        exists(/databases/$(database)/documents/approvedUids/$(request.auth.uid)) &&
+        get(/databases/$(database)/documents/approvedUids/$(request.auth.uid)).data.status == 'approved'
+      );
+    }
+
+    function getApprovedRole() {
+      return isAdmin()
+        ? 'admin'
+        : get(/databases/$(database)/documents/approvedUids/$(request.auth.uid)).data.role;
+    }
+
+    // ---- Entity Validation Blueprints ----
+    function isValidRole(role) {
+      return role in ['teacher', 'headteacher', 'siso', 'director', 'admin'];
+    }
+
+    function isValidRequestRole(role) {
+      return role in ['teacher', 'headteacher', 'siso', 'director'];
+    }
+
+    function isValidAdminRecord(data, userId) {
+      return data.keys().hasAll(['uid', 'email', 'createdAt']) &&
+        data.keys().hasOnly(['uid', 'email', 'createdAt']) &&
+        isValidId(data.uid) &&
+        data.uid == userId &&
+        data.email is string && data.email.size() >= 3 && data.email.size() <= 120 &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidApprovedUser(data, emailKey) {
+      return data.keys().hasAll([
+          'emailKey', 'email', 'displayName', 'role', 'schoolName',
+          'staffNumber', 'status', 'addedByUid', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'emailKey', 'email', 'displayName', 'role', 'schoolName',
+          'staffNumber', 'status', 'addedByUid', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.emailKey) &&
+        data.emailKey == emailKey &&
+        data.email is string && data.email.size() >= 3 && data.email.size() <= 120 &&
+        data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 100 &&
+        isValidRole(data.role) &&
+        data.schoolName is string && data.schoolName.size() <= 120 &&
+        data.staffNumber is string && data.staffNumber.size() <= 40 &&
+        data.status in ['approved', 'suspended'] &&
+        isValidId(data.addedByUid) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidApprovedUid(data, userId) {
+      return data.keys().hasAll([
+          'uid', 'emailKey', 'email', 'displayName', 'role', 'status', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'uid', 'emailKey', 'email', 'displayName', 'role', 'status', 'updatedAt'
+        ]) &&
+        isValidId(data.uid) &&
+        data.uid == userId &&
+        isValidId(data.emailKey) &&
+        data.email is string && data.email.size() >= 3 && data.email.size() <= 120 &&
+        data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 100 &&
+        isValidRole(data.role) &&
+        data.status in ['approved', 'suspended'] &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidAccessRequest(data, userId) {
+      return data.keys().hasAll([
+          'uid', 'email', 'displayName', 'phone', 'staffNumber',
+          'schoolName', 'requestedRole', 'reason', 'status', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'uid', 'email', 'displayName', 'phone', 'staffNumber',
+          'schoolName', 'requestedRole', 'reason', 'status', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.uid) &&
+        data.uid == userId &&
+        data.email is string && data.email.size() >= 3 && data.email.size() <= 120 &&
+        data.displayName is string && data.displayName.size() >= 2 && data.displayName.size() <= 100 &&
+        data.phone is string && data.phone.size() <= 30 &&
+        data.staffNumber is string && data.staffNumber.size() <= 40 &&
+        data.schoolName is string && data.schoolName.size() >= 2 && data.schoolName.size() <= 120 &&
+        isValidRequestRole(data.requestedRole) &&
+        data.reason is string && data.reason.size() <= 300 &&
+        data.status in ['pending', 'approved', 'rejected'] &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidLessonSubmission(data, submissionId) {
+      return data.keys().hasAll([
+          'id', 'authorUid', 'authorEmail', 'authorName', 'schoolName',
+          'className', 'subject', 'weekLabel', 'title', 'strand',
+          'notesSummary', 'status', 'remarks', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'authorUid', 'authorEmail', 'authorName', 'schoolName',
+          'className', 'subject', 'weekLabel', 'title', 'strand',
+          'notesSummary', 'status', 'remarks', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.id) &&
+        data.id == submissionId &&
+        isValidId(data.authorUid) &&
+        data.authorEmail is string && data.authorEmail.size() >= 3 && data.authorEmail.size() <= 120 &&
+        data.authorName is string && data.authorName.size() >= 1 && data.authorName.size() <= 100 &&
+        data.schoolName is string && data.schoolName.size() >= 1 && data.schoolName.size() <= 120 &&
+        data.className is string && data.className.size() >= 1 && data.className.size() <= 40 &&
+        data.subject is string && data.subject.size() >= 1 && data.subject.size() <= 60 &&
+        data.weekLabel is string && data.weekLabel.size() >= 1 && data.weekLabel.size() <= 40 &&
+        data.title is string && data.title.size() >= 2 && data.title.size() <= 140 &&
+        data.strand is string && data.strand.size() <= 120 &&
+        data.notesSummary is string && data.notesSummary.size() >= 1 && data.notesSummary.size() <= 1000 &&
+        data.status in ['submitted_to_headteacher', 'forwarded_to_siso', 'forwarded_to_director', 'endorsed', 'returned'] &&
+        data.remarks is string && data.remarks.size() <= 500 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    // ---- Admins Collection ----
+    match /admins/{userId} {
+      allow get: if isValidId(userId) && (isAdmin() || isOwner(userId));
+      allow list: if isAdmin();
+      allow create: if isValidId(userId) &&
+        isAdmin() &&
+        isValidAdminRecord(incoming(), userId) &&
+        incoming().createdAt == request.time;
+      allow update: if false;
+      allow delete: if isValidId(userId) && isBootstrappedAdmin();
+    }
+
+    // ---- Approved Users Allowlist (Keyed by encoded lowercase email) ----
+    match /approvedUsers/{emailKey} {
+      allow get: if isValidId(emailKey) && (
+        isAdmin() ||
+        (isVerifiedUser() && existing().email == request.auth.token.email.lower())
+      );
+      allow list: if isAdmin() || (
+        isVerifiedUser() &&
+        resource.data.email == request.auth.token.email.lower()
+      );
+      allow create: if isValidId(emailKey) &&
+        isAdmin() &&
+        isValidApprovedUser(incoming(), emailKey) &&
+        incoming().addedByUid == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isValidId(emailKey) &&
+        isValidApprovedUser(incoming(), emailKey) &&
+        isAdmin() &&
+        incoming().emailKey == existing().emailKey &&
+        incoming().email == existing().email &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'displayName', 'role', 'schoolName', 'staffNumber', 'status', 'updatedAt'
+        ]);
+      allow delete: if isValidId(emailKey) && isAdmin();
+    }
+
+    // ---- Approved UIDs (Synced for O(1) authorization checks) ----
+    match /approvedUids/{userId} {
+      allow get: if isValidId(userId) && (isAdmin() || isOwner(userId));
+      allow list: if isAdmin();
+      allow create: if isValidId(userId) &&
+        isValidApprovedUid(incoming(), userId) &&
+        incoming().updatedAt == request.time && (
+          isAdmin() || (
+            isOwner(userId) &&
+            incoming().email == request.auth.token.email.lower() &&
+            incoming().status == 'approved' &&
+            exists(/databases/$(database)/documents/approvedUsers/$(incoming().emailKey)) &&
+            get(/databases/$(database)/documents/approvedUsers/$(incoming().emailKey)).data.email == request.auth.token.email.lower() &&
+            get(/databases/$(database)/documents/approvedUsers/$(incoming().emailKey)).data.status == 'approved' &&
+            get(/databases/$(database)/documents/approvedUsers/$(incoming().emailKey)).data.role == incoming().role
+          )
+        );
+      allow update: if isValidId(userId) &&
+        isValidApprovedUid(incoming(), userId) &&
+        incoming().uid == existing().uid &&
+        incoming().email == existing().email &&
+        incoming().updatedAt == request.time && (
+          (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly([
+            'displayName', 'role', 'status', 'emailKey', 'updatedAt'
+          ])) ||
+          (isOwner(userId) &&
+            exists(/databases/$(database)/documents/approvedUsers/$(incoming().emailKey)) &&
+            get(/databases/$(database)/documents/approvedUsers/$(incoming().emailKey)).data.email == request.auth.token.email.lower() &&
+            get(/databases/$(database)/documents/approvedUsers/$(incoming().emailKey)).data.status == incoming().status &&
+            get(/databases/$(database)/documents/approvedUsers/$(incoming().emailKey)).data.role == incoming().role &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'role', 'status', 'emailKey', 'updatedAt'])
+          )
+        );
+      allow delete: if isValidId(userId) && isAdmin();
+    }
+
+    // ---- Access Requests ----
+    match /accessRequests/{userId} {
+      allow get: if isValidId(userId) && (isAdmin() || isOwner(userId));
+      allow list: if isAdmin() || (isVerifiedUser() && resource.data.uid == request.auth.uid);
+      allow create: if isValidId(userId) &&
+        isOwner(userId) &&
+        isValidAccessRequest(incoming(), userId) &&
+        incoming().email == request.auth.token.email.lower() &&
+        incoming().status == 'pending' &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isValidId(userId) &&
+        isValidAccessRequest(incoming(), userId) &&
+        incoming().uid == existing().uid &&
+        incoming().email == existing().email &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time && (
+          (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly([
+            'status', 'requestedRole', 'updatedAt'
+          ])) ||
+          (isOwner(userId) &&
+            existing().status == 'pending' &&
+            incoming().status == 'pending' &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'displayName', 'phone', 'staffNumber', 'schoolName', 'requestedRole', 'reason', 'updatedAt'
+            ])
+          )
+        );
+      allow delete: if isValidId(userId) && (isAdmin() || isOwner(userId));
+    }
+
+    // ---- Lesson Note Submissions ----
+    match /lessonSubmissions/{submissionId} {
+      allow get: if isValidId(submissionId) && (
+        isAdmin() ||
+        (isApprovedUid() && (
+          existing().authorUid == request.auth.uid ||
+          getApprovedRole() in ['headteacher', 'siso', 'director']
+        ))
+      );
+      allow list: if isAdmin() || (
+        isVerifiedUser() &&
+        exists(/databases/$(database)/documents/approvedUids/$(request.auth.uid)) &&
+        get(/databases/$(database)/documents/approvedUids/$(request.auth.uid)).data.status == 'approved' && (
+          resource.data.authorUid == request.auth.uid ||
+          get(/databases/$(database)/documents/approvedUids/$(request.auth.uid)).data.role in ['headteacher', 'siso', 'director']
+        )
+      );
+      allow create: if isValidId(submissionId) &&
+        isApprovedUid() &&
+        isValidLessonSubmission(incoming(), submissionId) &&
+        incoming().authorUid == request.auth.uid &&
+        incoming().authorEmail == request.auth.token.email.lower() &&
+        incoming().status == 'submitted_to_headteacher' &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isValidId(submissionId) &&
+        isValidLessonSubmission(incoming(), submissionId) &&
+        isApprovedUid() &&
+        incoming().id == existing().id &&
+        incoming().authorUid == existing().authorUid &&
+        incoming().authorEmail == existing().authorEmail &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time && (
+          isAdmin() ||
+          (existing().authorUid == request.auth.uid &&
+            existing().status in ['submitted_to_headteacher', 'returned'] &&
+            incoming().status == 'submitted_to_headteacher' &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'title', 'strand', 'notesSummary', 'className', 'subject', 'weekLabel', 'status', 'updatedAt'
+            ])
+          ) ||
+          (getApprovedRole() in ['headteacher', 'siso', 'director'] &&
+            existing().status != 'endorsed' &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'status', 'remarks', 'updatedAt'
+            ])
+          )
+        );
+      allow delete: if isValidId(submissionId) && (
+        isAdmin() ||
+        (isApprovedUid() && existing().authorUid == request.auth.uid && existing().status == 'submitted_to_headteacher')
+      );
+    }
+  }
+}

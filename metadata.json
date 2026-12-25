@@ -1,0 +1,6 @@
+{
+  "name": "OtMag Report Card System",
+  "description": "School report card, lesson note, and supervision portal with admin-controlled web access, offline-first desktop mode, and phone/laptop install support.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
