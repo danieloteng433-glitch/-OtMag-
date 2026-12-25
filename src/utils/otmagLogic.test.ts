@@ -267,7 +267,12 @@ test('formatFriendlyError turns structured Firestore JSON and auth errors into c
 
   assert.equal(
     formatFriendlyError(new Error('Firebase: Error (auth/popup-closed-by-user).')),
-    'Sign-in popup was closed before completing sign-in.'
+    'Sign-in popup was closed before completing sign-in. Use the redirect sign-in option below if popups keep closing.'
+  );
+
+  assert.equal(
+    formatFriendlyError(new Error('Firebase: Error (auth/cancelled-popup-request).')),
+    'A previous sign-in window was cancelled. Please click Sign in with Google again.'
   );
 
   assert.equal(

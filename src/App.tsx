@@ -48,10 +48,12 @@ import { StepSubmitPortal } from './components/steps/StepSubmitPortal';
 import { WebAccessGate } from './components/WebAccessGate';
 import {
   auth,
+  consumeRedirectSignIn,
   db,
   handleFirestoreError,
   OperationType,
   signInWithGoogle,
+  signInWithGoogleRedirect,
   signOutUser,
 } from './firebase';
 import { useOnlineStatus } from './hooks/useOnlineStatus';
@@ -171,6 +173,7 @@ function OtMagApp() {
   const [user, setUser] = useState<FirebaseUser | null>(null);
   const [authBusy, setAuthBusy] = useState(false);
   const [authError, setAuthError] = useState<string | null>(null);
+  const [showRedirectFallback, setShowRedirectFallback] = useState(false);
   const [isAdminDoc, setIsAdminDoc] = useState(false);
   const [approvedStatus, setApprovedStatus] = useState<ApprovalStatus | null>(null);
   const [approvedRole, setApprovedRole] = useState<PortalRole | null>(null);
@@ -295,6 +298,10 @@ function OtMagApp() {
   }, []);
 
   useEffect(() => {
+    void consumeRedirectSignIn().catch((err) => {
+      setAuthError(formatFriendlyError(err, 'Google sign-in failed.'));
+    });
+
     const unsub = onAuthStateChanged(auth, async (nextUser) => {
       setUser(nextUser);
       await evaluateUserAccess(nextUser);
@@ -393,11 +400,38 @@ function OtMagApp() {
   const handleGoogleSignIn = async () => {
     setAuthBusy(true);
     setAuthError(null);
+    setShowRedirectFallback(false);
     try {
       await signInWithGoogle();
     } catch (err) {
+      const raw = err instanceof Error ? err.message : String(err);
+      const isPopupIssue =
+        raw.includes('popup-closed-by-user') ||
+        raw.includes('popup-blocked') ||
+        raw.includes('cancelled-popup-request');
+      const isFramed = (() => {
+        try {
+          return window.self !== window.top;
+        } catch {
+          return true;
+        }
+      })();
+      if (isPopupIssue && !isFramed) {
+        setShowRedirectFallback(true);
+      }
       setAuthError(formatFriendlyError(err, 'Google sign-in failed.'));
     } finally {
+      setAuthBusy(false);
+    }
+  };
+
+  const handleGoogleRedirectSignIn = async () => {
+    setAuthBusy(true);
+    setAuthError(null);
+    try {
+      await signInWithGoogleRedirect();
+    } catch (err) {
+      setAuthError(formatFriendlyError(err, 'Unable to start redirect sign-in.'));
       setAuthBusy(false);
     }
   };
@@ -406,6 +440,7 @@ function OtMagApp() {
     await signOutUser();
     setActiveView('workspace');
     setAuthError(null);
+    setShowRedirectFallback(false);
   };
 
   const handleSubmitAccessRequest = async (payload: {
@@ -824,7 +859,9 @@ function OtMagApp() {
           existingRequest={myRequest}
           isBusy={authBusy}
           errorMessage={authError}
+          showRedirectFallback={showRedirectFallback}
           onGoogleSignIn={handleGoogleSignIn}
+          onGoogleRedirectSignIn={handleGoogleRedirectSignIn}
           onSignOut={handleSignOut}
           onSubmitRequest={handleSubmitAccessRequest}
           onOpenInstall={pwa.openInstallModal}

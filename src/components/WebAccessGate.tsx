@@ -22,7 +22,9 @@ interface WebAccessGateProps {
   existingRequest: AccessRequestRecord | null;
   isBusy: boolean;
   errorMessage: string | null;
+  showRedirectFallback?: boolean;
   onGoogleSignIn: () => Promise<void>;
+  onGoogleRedirectSignIn?: () => Promise<void>;
   onSignOut: () => Promise<void>;
   onSubmitRequest: (payload: {
     displayName: string;
@@ -45,7 +47,9 @@ export const WebAccessGate: React.FC<WebAccessGateProps> = ({
   existingRequest,
   isBusy,
   errorMessage,
+  showRedirectFallback = false,
   onGoogleSignIn,
+  onGoogleRedirectSignIn,
   onSignOut,
   onSubmitRequest,
   onOpenInstall,
@@ -196,9 +200,19 @@ export const WebAccessGate: React.FC<WebAccessGateProps> = ({
                 </p>
 
                 {errorMessage && (
-                  <p className="mt-5 rounded-lg border border-red-200 dark:border-red-900 bg-red-50 dark:bg-red-950/40 px-4 py-3 text-sm text-red-800 dark:text-red-300">
-                    {formatFriendlyError(errorMessage)}
-                  </p>
+                  <div className="mt-5 rounded-lg border border-red-200 dark:border-red-900 bg-red-50 dark:bg-red-950/40 px-4 py-3 text-sm text-red-800 dark:text-red-300 space-y-2.5">
+                    <p>{formatFriendlyError(errorMessage)}</p>
+                    {showRedirectFallback && onGoogleRedirectSignIn && (
+                      <button
+                        type="button"
+                        disabled={isBusy}
+                        onClick={onGoogleRedirectSignIn}
+                        className="inline-flex items-center gap-1.5 rounded-md border border-red-300 dark:border-red-800 bg-white dark:bg-[#1a1010] px-3 py-1.5 text-xs font-semibold text-red-800 dark:text-red-200 hover:bg-red-100 dark:hover:bg-red-950/60 disabled:opacity-60 transition-colors"
+                      >
+                        Try redirect sign-in instead
+                      </button>
+                    )}
+                  </div>
                 )}
 
                 <div className="mt-7 flex flex-col sm:flex-row gap-3">

@@ -20,11 +20,14 @@ export function formatFriendlyError(error: unknown, fallback = 'Something went w
 }
 
 function cleanFirebaseMessage(msg: string): string {
+  if (msg.includes('cancelled-popup-request')) {
+    return 'A previous sign-in window was cancelled. Please click Sign in with Google again.';
+  }
   if (msg.includes('popup-closed-by-user')) {
-    return 'Sign-in popup was closed before completing sign-in.';
+    return 'Sign-in popup was closed before completing sign-in. Use the redirect sign-in option below if popups keep closing.';
   }
   if (msg.includes('popup-blocked')) {
-    return 'Your browser blocked the sign-in popup. Please allow popups for this site and try again.';
+    return 'Your browser blocked the sign-in popup. Use the redirect sign-in option below or allow popups for this site.';
   }
   if (msg.includes('unauthorized-domain')) {
     return 'This domain is not yet authorized in Firebase Authentication settings.';
